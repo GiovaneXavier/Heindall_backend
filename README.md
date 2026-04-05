@@ -1,58 +1,156 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Heimdall Backend
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Backend Laravel para controle de acesso corporativo, seguindo arquitetura **DDD (Domain-Driven Design)** com 4 bounded contexts.
 
-## About Laravel
+## Visão Geral
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+O Heimdall Backend valida saídas de funcionários via NFC/QR (app Huginn) e selo físico (tablet da segurança), registra eventos de auditoria e gerencia whitelist de dispositivos e sistemas de acesso.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Stack
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- **PHP 8.3** + **Laravel 11**
+- **SQL Server** (produção) / **SQLite** (desenvolvimento local)
+- Arquitetura **DDD com Ports & Adapters** (Hexagonal)
 
-## Learning Laravel
+## Estrutura do Projeto
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```
+heimdall-backend/
+├── src/
+│   ├── AccessControl/          ← Domínio central (ValidateExitUseCase)
+│   │   ├── Application/        ← Use cases e DTOs
+│   │   ├── Domain/             ← Entidades, ports, value objects
+│   │   └── Infrastructure/     ← Controllers, adapters
+│   ├── Identity/               ← Anti-corruption layer da tabela employees
+│   │   ├── Domain/             ← BadgeCode, Employee, EmployeeCategory
+│   │   └── Infrastructure/     ← SqlServerEmployeeRepository
+│   ├── Credential/             ← HMAC, Device whitelist, Nonce anti-replay
+│   │   ├── Domain/             ← TokenValidator, DeviceRepository, NonceRepository
+│   │   └── Infrastructure/     ← Eloquent repositories
+│   └── AuditLog/               ← Sync + listagem de eventos
+│       ├── Domain/             ← AccessEvent, AccessEventRepository
+│       └── Infrastructure/     ← Controllers, Eloquent repositories
+├── app/Providers/
+│   └── DomainServiceProvider.php   ← Bind interfaces → implementações
+├── routes/api.php              ← 13 endpoints REST
+├── database/migrations/        ← 5 tabelas (schema access_control)
+├── config/access.php           ← Chaves HMAC, schema, mapeamento de colunas
+└── .env                        ← Configurações de ambiente
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## Endpoints
 
-## Contributing
+| Método | Rota | Descrição |
+|--------|------|-----------|
+| POST | `/api/v1/validate` | Validação Heimdall (NFC/QR via Huginn) |
+| POST | `/api/v1/legacy-validate` | Validação legada (tablet da segurança) |
+| POST | `/api/v1/audit-sync` | Sync de eventos do Heimdall → backend |
+| GET | `/api/v1/audit-log` | Listagem do painel de auditoria |
+| GET | `/api/v1/devices` | Listar devices na whitelist |
+| POST | `/api/v1/devices` | Registrar device Huginn |
+| DELETE | `/api/v1/devices/{id}` | Revogar device |
+| GET | `/api/v1/systems` | Listar sistemas de acesso |
+| POST | `/api/v1/systems` | Cadastrar sistema |
+| PUT | `/api/v1/systems/{id}` | Editar sistema |
+| DELETE | `/api/v1/systems/{id}` | Remover sistema |
+| POST | `/api/v1/employees/{badge}/revoke` | Bloquear funcionário |
+| DELETE | `/api/v1/employees/{badge}/revoke` | Desbloquear funcionário |
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Tabelas Criadas pelas Migrations
 
-## Code of Conduct
+- `access_control.access_devices` — whitelist de dispositivos Huginn
+- `access_control.nonce_log` — log de nonces para anti-replay
+- `access_control.access_events` — log de eventos de acesso
+- `access_control.access_systems` — sistemas de acesso cadastrados
+- `access_control.employee_override` — bloqueios manuais de funcionários
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Instalação e Configuração
 
-## Security Vulnerabilities
+### 1. Dependências
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```bash
+composer install
+```
 
-## License
+### 2. Configurar `.env`
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```env
+# Para desenvolvimento local (SQLite):
+DB_CONNECTION=sqlite
+
+# Para produção (SQL Server):
+DB_CONNECTION=sqlsrv
+DB_HOST=SEU_SERVIDOR_SQL
+DB_PORT=1433
+DB_DATABASE=SEU_BANCO
+DB_USERNAME=sa
+DB_PASSWORD=SUA_SENHA
+
+# Mapeamento da tabela de funcionários existente:
+EMPLOYEE_TABLE=dbo.employees
+EMPLOYEE_ID_COLUMN=id
+EMPLOYEE_NAME_COLUMN=name
+EMPLOYEE_PHOTO_COLUMN=photo_url
+
+# Chaves HMAC (gerar com: php artisan key:generate --show):
+TOKEN_HMAC_KEY=chave-secreta-32-chars
+QR_HMAC_KEY=chave-secreta-32-chars
+```
+
+### 3. Migrations
+
+```bash
+# SQL Server: criar schema antes
+# CREATE SCHEMA access_control;  (via SSMS)
+
+php artisan migrate
+```
+
+### 4. Servidor local
+
+```bash
+php artisan serve
+# http://127.0.0.1:8000
+```
+
+### 5. Registrar device Huginn
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/devices \
+  -H "Content-Type: application/json" \
+  -d '{"device_id": "SEU_DEVICE_ID", "employee_badge": "CORP.0000"}'
+```
+
+## Driver SQL Server para PHP (Windows)
+
+1. Baixar `php_sqlsrv_83_ts_x64.dll` e `php_pdo_sqlsrv_83_ts_x64.dll` em [Microsoft Drivers for PHP](https://learn.microsoft.com/en-us/sql/connect/php/download-drivers-php-sql-server)
+2. Copiar para `C:\laragon\bin\php\php-8.3.x\ext\`
+3. Adicionar ao `php.ini`:
+   ```ini
+   extension=php_sqlsrv_83_ts_x64.dll
+   extension=php_pdo_sqlsrv_83_ts_x64.dll
+   ```
+
+## Checklist de Produção
+
+- [ ] Substituir `TOKEN_HMAC_KEY` e `QR_HMAC_KEY` por chaves seguras (32+ chars)
+- [ ] Confirmar schema real da tabela `employees` com o DBA e ajustar `.env`
+- [ ] Configurar autenticação nos endpoints de gestão (Bearer token ou API key)
+- [ ] Substituir hashes de certificate pinning no Heimdall Android (`network_security_config.xml`)
+- [ ] Configurar HTTPS (nginx/Apache com certificado real)
+- [ ] Configurar limpeza de nonces expirados via scheduler
+
+## Testes
+
+```bash
+php artisan test
+```
+
+Testes unitários a criar em `tests/Unit/`:
+- `Credential/TokenValidatorTest.php` — HMAC correto/incorreto, timing attack
+- `Identity/BadgeCodeTest.php` — parse `CORP.1234`, `PART.999`, badge inválido
+- `AccessControl/ValidateExitUseCaseTest.php` — todos os cenários de aprovação/negação
+
+## Repositório GitHub
+
+[github.com/GiovaneXavier/Heindall_backend](https://github.com/GiovaneXavier/Heindall_backend)
